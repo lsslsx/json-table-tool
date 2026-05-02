@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JSON报文解析工具</title>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+        .container {
+            max-width: 1800px;
+            margin: 20px auto;
+            padding: 0 20px;
+        }
+        .type-select {
+            margin-bottom: 15px;
+            padding: 8px 12px;
+            font-size: 15px;
+            border-radius: 4px;
+            border: 1px solid #ccc;
+        }
+        .tab-container {
+            display: flex;
+            border-bottom: 1px solid #ccc;
+            margin-bottom: 20px;
+        }
+        .tab-btn {
+            padding: 12px 24px;
+            border: none;
+            background: #f1f1f1;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        .tab-btn.active {
+            background: #007bff;
+            color: white;
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        #jsonInput {
+            width: 100%;
+            height: 500px;
+            padding: 15px;
+            font-size: 14px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+        }
+        .btn {
+            padding: 10px 20px;
+            margin: 10px 5px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .parse-btn {
+            background: #28a745;
+            color: white;
+        }
+        .export-btn {
+            background: #17a2b8;
+            color: white;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+        table th, table td {
+            padding: 10px;
+            border: 1px solid #ddd;
+            text-align: left;
+        }
+        table th {
+            background: #007bff;
+            color: white;
+        }
+        .no-tax {
+            background: #fff3cd !important;
+            font-weight: bold;
+        }
+        .summary-row {
+            background: #ffc107 !important;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <select class="type-select" id="dataType">
+            <option value="fen tan">分摊</option>
+            <option value="cai wu">财务应付</option>
+            <option value="cai shou">财务应收</option>
+        </select>
+
+        <div class="tab-container">
+            <button class="tab-btn active" data-tab="input">JSON输入</button>
+            <button class="tab-btn" data-tab="table">表格展示</button>
+        </div>
+
+        <div class="tab-content active" id="input">
+            <textarea id="jsonInput" placeholder="粘贴JSON数据..."></textarea>
+            <button class="btn parse-btn" onclick="parseJson()">解析JSON并生成表格</button>
+        </div>
+
+        <div class="tab-content" id="table">
+            <button class="btn export-btn" onclick="exportExcel()">导出Excel</button>
+            <div id="tableContainer"></div>
+        </div>
+    </div>
+
+    <script>
+        const tabBtns = document.querySelectorAll('.tab-btn');
+        const tabContents = document.querySelectorAll('.tab-content');
+        let tableData = [];
+        let currentType = 'fen tan';
+
+        tabBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                tabBtns.forEach(b => b.classList.remove('active'));
+                tabContents.forEach(c => c.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById(btn.dataset.tab).classList.add('active');
+            });
+        });
+
+        function parseJson() {
+            const json = document.getElementById('jsonInput').value.trim();
+            const container = document.getElementById('tableContainer');
+            currentType = document.getElementById('dataType').value;
+            container.innerHTML = '';
+            tableData = [];
+
+            try {
+                const data = JSON.parse(json);
+                if (currentType === 'fen tan') renderFenTan(data);
+                if (currentType === 'cai wu') renderCaiWu(data);
+                if (currentType === 'cai shou') renderCaiShou(data);
+                tabBtns[1].click();
+            } catch (e) {
+                alert('JSON错误：' + e.message);
+            }
+        }
+
+        function renderFenTan(data) {
+            const list = data.REQ?.billentry || [];
+            let qty = 0, amt = 0;
+            list.forEach(i => { qty += parseFloat(i.qty || 0); amt += parseFloat(i.adjustamt || 0); });
+            let html = `<table><thead><tr><th>批次</th><th>调整金额</th><th>物料</th><th>采购入库</th><th>数量</th><th>备注</th><th>仓库</th><th>库存组织</th><th>发票号</th></tr></thead><tbody>`;
+            list.forEach(i => {
+                tableData.push([i.lot, i.adjustamt, i.material, i.ZCGRK, i.qty, i.remark, i.warehouse, i.storageorgunit, i.ZFPDH]);
+                html += `<tr><td>${i.lot}</td><td>${parseFloat(i.adjustamt).toFixed(2)}</td><td>${i.material}</td><td>${i.ZCGRK}</td><td>${parseFloat(i.qty).toFixed(6)}</td><td>${i.remark}</td><td>${i.warehouse}</td><td>${i.storageorgunit}</td><td>${i.ZFPDH}</td></tr>`;
+            });
+            html += `<tr class="summary-row"><td>汇总</td><td>${amt.toFixed(2)}</td><td></td><td></td><td>${qty.toFixed(6)}</td><td></td><td></td><td></td><td></td></tr></tbody></table>`;
+            document.getElementById('tableContainer').innerHTML = html;
+        }
+
+        function renderCaiWu(data) {
+            const list = data.REQ?.entry || [];
+            let t1 = 0, t2 = 0, t3 = 0;
+            let html = `<table><thead><tr><th>数量</th><th>价税合计</th><th>备注</th><th>来源明细</th><th>单据号</th><th>税额</th><th>ERP单号</th><th class="no-tax">不含税金额</th></tr></thead><tbody>`;
+            list.forEach(i => {
+                const p = parseFloat(i.e_pricetaxtotal || 0);
+                const tax = parseFloat(i.e_tax || 0);
+                const noTax = p - tax;
+                t1 += p; t2 += tax; t3 += noTax;
+                tableData.push([i.e_quantity, p, i.e_remark, i.srcsysbillentryid, i.billno, tax, i.erpbillno, noTax.toFixed(2)]);
+                html += `<tr><td>${i.e_quantity}</td><td>${p.toFixed(2)}</td><td>${i.e_remark}</td><td>${i.srcsysbillentryid}</td><td>${i.billno}</td><td>${tax.toFixed(2)}</td><td>${i.erpbillno}</td><td class="no-tax">${noTax.toFixed(2)}</td></tr>`;
+            });
+            html += `<tr class="summary-row"><td>合计</td><td>${t1.toFixed(2)}</td><td></td><td></td><td></td><td>${t2.toFixed(2)}</td><td></td><td class="no-tax">${t3.toFixed(2)}</td></tr></tbody></table>`;
+            document.getElementById('tableContainer').innerHTML = html;
+        }
+
+        function renderCaiShou(data) {
+            const list = data.REQ?.entry || [];
+            let rec = 0, qty = 0, disc = 0;
+            list.forEach(i => { rec += parseFloat(i.e_recamount || 0); qty += parseFloat(i.e_quantity || 0); disc += parseFloat(i.e_discountamount || 0); });
+            let html = `<table><thead><tr><th>应收金额</th><th>数量</th><th>费用项目</th><th>项目</th><th>备注</th><th>成本中心</th><th>类型</th><th>合同单据</th><th>税率</th><th>折扣方式</th><th>核算维度</th><th>折扣金额</th><th>自定义18</th><th>来源明细</th><th>单据号</th><th>ERP单号</th></tr></thead><tbody>`;
+            list.forEach(i => {
+                tableData.push([i.e_recamount, i.e_quantity, i.e_expenseitem, i.project, i.e_remark, i.ynnt_costcenter, i.ynnt_costcentertype, i.e_conbillentity, i.taxrateid, i.e_discountmode, i.ynnt_accdimcontent, i.e_discountamount, i.ynnt_fz18, i.srcsysbillentryid, i.billno, i.erpbillno]);
+                html += `<tr><td>${parseFloat(i.e_recamount).toFixed(2)}</td><td>${parseFloat(i.e_quantity).toFixed(6)}</td><td>${i.e_expenseitem}</td><td>${i.project}</td><td>${i.e_remark}</td><td>${i.ynnt_costcenter}</td><td>${i.ynnt_costcentertype}</td><td>${i.e_conbillentity}</td><td>${i.taxrateid}</td><td>${i.e_discountmode}</td><td>${i.ynnt_accdimcontent}</td><td>${parseFloat(i.e_discountamount).toFixed(2)}</td><td>${i.ynnt_fz18}</td><td>${i.srcsysbillentryid}</td><td>${i.billno}</td><td>${i.erpbillno}</td></tr>`;
+            });
+            html += `<tr class="summary-row"><td>合计：${rec.toFixed(2)}</td><td>${qty.toFixed(6)}</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td>${disc.toFixed(2)}</td><td></td><td></td><td></td><td></td></tr></tbody></table>`;
+            document.getElementById('tableContainer').innerHTML = html;
+        }
+
+        function exportExcel() {
+            if (!tableData.length) return alert('请先解析数据');
+            let headers = [];
+            if (currentType === 'fen tan') headers = ['批次号', '调整金额', '物料', '采购入库', '数量', '备注', '仓库', '库存组织', '发票号'];
+            if (currentType === 'cai wu') headers = ['数量', '价税合计', '备注', '来源单明细', '单据号', '税额', 'ERP单号', '不含税金额'];
+            if (currentType === 'cai shou') headers = ['应收金额', '数量', '费用项目', '项目', '备注', '成本中心', '成本中心类型', '合同单据', '税率', '折扣方式', '核算维度', '折扣金额', '自定义18', '来源明细', '单据号', 'ERP单号'];
+            const ws = XLSX.utils.aoa_to_sheet([headers, ...tableData]);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, '表格');
+            XLSX.writeFile(wb, '数据表格.xlsx');
+        }
+    </script>
+</body>
+</html>
